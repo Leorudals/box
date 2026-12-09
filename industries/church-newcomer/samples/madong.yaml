@@ -1,0 +1,10 @@
+description: 마동교회 시험용. 구역 이름은 실제 이름으로 고친 뒤 다시 만드세요.
+ai: pickle
+answers:
+  church_name: 마동교회
+  pastor_name: 이경민
+  district_names: 1구역, 2구역, 3구역
+  has_newcomer_class: true
+  class_weeks: 4주
+  exclude_info: [건강 정보, 가정사, 헌금 내역]
+  briefing_time: 오전 7시

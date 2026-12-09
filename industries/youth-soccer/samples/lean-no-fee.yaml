@@ -1,0 +1,19 @@
+description: 회원 120명, 회비 데이터베이스 없음(회비는 다른 프로그램으로 관리), ChatGPT 사용 중, 문자 연락
+ai: pickle
+answers:
+  academy_name: 군산 풋살스쿨
+  director_name: 이영희
+  member_count: 100명 이상
+  class_names: 유아반, 초등반
+  roster_method: [관리 프로그램]
+  monthly_changes: 16건 이상
+  pain_points: [학부모 공지, 상담 기록]
+  has_vehicle: true
+  has_tournaments: false
+  monthly_fee: false
+  phone: 안드로이드
+  has_google_calendar: false
+  has_notion: true
+  ai_tool: ChatGPT
+  parent_channel: 문자
+  notice_tone: 정중하게

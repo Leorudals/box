@@ -1,0 +1,22 @@
+description: 회원 25명, 종이 명부, 차량·대회 없음, 회비 있음, AI 처음 쓰는 아이폰 사용자
+ai: pickle
+answers:
+  academy_name: 익산 꿈나무 풋살교실
+  director_name: 홍길동
+  member_count: 30명 이하
+  class_names: 유치부, 저학년, 고학년
+  coach_count: 없음
+  roster_method: [종이]
+  monthly_changes: 5건 이하
+  pain_points: [회비 안내, 출결 확인, 학부모 공지]
+  has_vehicle: false
+  has_tournaments: false
+  monthly_fee: true
+  phone: 아이폰
+  has_google_calendar: true
+  has_notion: false
+  ai_tool: 없음
+  exclude_info: [건강 정보, 가정사]
+  parent_channel: 카카오톡 단체방
+  notice_tone: 친근하게
+  briefing_time: 오전 8시

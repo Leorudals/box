@@ -1,0 +1,125 @@
+# 교회 새가족 관리 (시험용)
+# 판매하지 않는 업종입니다. 0단계에서 목사님 피클로 지시문이 실제로 작동하는지
+# 마동교회 새가족 등록카드로 먼저 확인하려고 만들었습니다.
+# 축구 교실과 구조가 같고 이름만 다릅니다.
+
+id: church-newcomer
+name: 교회 새가족 관리
+status: internal
+version: 0.1.0
+changes: 0단계 피클 검증용 첫 버전.
+
+questions:
+  - id: church_name
+    text: 교회 이름이 무엇인가요?
+    type: text
+    required: true
+    example: 마동교회
+  - id: pastor_name
+    text: 담임목사님 성함을 알려 주세요.
+    type: text
+    required: true
+    example: 홍길동
+  - id: district_names
+    text: 구역(또는 목장) 이름을 쉼표로 나눠 적어 주세요.
+    type: text
+    required: false
+    example: 1구역, 2구역, 3구역
+  - id: has_newcomer_class
+    text: 새가족 교육(새가족반)을 하시나요?
+    type: yes_no
+    required: true
+  - id: class_weeks
+    text: 새가족 교육은 몇 주 과정인가요?
+    type: choice
+    options: [4주, 5주, 6주]
+    default: 4주
+    required: false
+  - id: exclude_info
+    text: 어느 데이터베이스에도 적지 않을 정보를 골라 주세요. 건강 정보, 가정사, 헌금 내역은 항상 빠집니다.
+    type: multi
+    options: [건강 정보, 가정사, 헌금 내역, 신앙 고민]
+    locked: [건강 정보, 가정사, 헌금 내역]
+    required: true
+  - id: briefing_time
+    text: 아침 브리핑은 몇 시에 받을까요?
+    type: choice
+    options: [오전 6시, 오전 7시, 오전 8시]
+    default: 오전 7시
+    required: true
+
+databases:
+  - id: newcomers
+    name: 새가족 명부
+    required: true
+    fields:
+      - { name: 이름, required: true }
+      - 생년
+      - { name: 연락처, required: true }
+      - 주소(동까지)
+      - 등록일
+      - 인도자
+      - { name: 구역, options_from: district_names }
+      - { name: 상태, options: [새가족, 정착, 장기결석], required: true }
+      - 비고
+  - id: visits
+    name: 심방·출석 기록
+    fields:
+      - 날짜
+      - { name: 교인, relation: newcomers }
+      - { name: 종류, options: [출석, 결석, 심방] }
+      - 내용
+  - id: schedule
+    name: 교회 일정
+    fields:
+      - 날짜
+      - { name: 종류, options: [예배, 행사, 심방, 회의] }
+      - 제목
+      - 대상
+  - id: education
+    name: 새가족 교육
+    enabled: false
+    fields:
+      - { name: 교인, relation: newcomers }
+      - 주차
+      - 이수일
+
+calendar_tags:
+  - id: visit
+    tag: "[심방] 이름"
+    action: "{{db.visits}}에 심방으로 추가"
+  - id: absent
+    tag: "[장결] 이름"
+    action: "{{db.newcomers}} 상태를 장기결석으로 바꾸기 전에 나에게 확인"
+  - id: class
+    enabled: false
+    tag: "[교육] 이름 주차"
+    action: "{{db.education}}에 이수로 추가"
+  - id: event
+    tag: "[행사] 행사명"
+    action: "{{db.schedule}}에 행사로 추가"
+
+briefing:
+  - { id: visits, text: 오늘 심방 }
+  - { id: week, text: 이번 주 교회 일정 }
+  - { id: class, enabled: false, text: "새가족 교육 진행 상황 ({{class_weeks}} 과정 중 몇 주차인지)" }
+  - { id: absent, text: 상태가 장기결석인 새가족 수 }
+
+mini_app:
+  db: newcomers
+  capture: [이름, 생년, 연락처, 주소(동까지), 인도자, 구역]
+
+rules:
+  - when: { has_newcomer_class: true }
+    then:
+      - enable: databases.education
+      - enable: calendar_tags.class
+      - enable: briefing.class
+
+templates:
+  pickle:
+    - { file: step1.md, title: 노션 데이터베이스 }
+    - { file: step2.md, title: 캘린더 기록 규칙 }
+    - { file: step3.md, title: 사진 등록 미니앱 }
+    - { file: step4.md, title: 아침 브리핑 }
+    - { file: step5.md, title: 주보 광고 초안 }

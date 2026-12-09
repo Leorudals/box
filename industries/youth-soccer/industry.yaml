@@ -1,0 +1,279 @@
+# 유소년 축구·풋살 교실 업종 설정
+# 질문, 추천 규칙, 지시문 틀이 이 폴더 하나에 모여 있습니다.
+# 고친 뒤에는 `npm test`로 검사하고, `npm run update-expected`로 예시 지시문을 다시 만드세요.
+
+id: youth-soccer
+name: 유소년 축구·풋살 교실
+status: draft # internal(시험용) | draft(검증 전) | beta | live(판매 중)
+version: 0.1.0
+changes: 기획서의 축구·풋살 교실 지시문 초안을 단계별 틀로 나눈 첫 버전. 피클에서 아직 검증하지 않음.
+
+# 셀프 상담 질문. 기획서 상담 체크리스트 1~8번에 해당합니다.
+# 9번(결정과 예산)과 10번(다음 일정)은 목사님과의 상담에서만 묻습니다.
+questions:
+  # --- 1. 운영 규모 ---
+  - id: academy_name
+    text: 교실 이름이 무엇인가요?
+    type: text
+    required: true
+    example: 익산 꿈나무 풋살교실
+  - id: director_name
+    text: 원장님 성함을 알려 주세요.
+    type: text
+    required: true
+    example: 홍길동
+  - id: member_count
+    text: 회원은 모두 몇 명인가요?
+    type: choice
+    options: [30명 이하, 31~100명, 100명 이상]
+    required: true
+  - id: class_names
+    text: 반 이름을 쉼표로 나눠 적어 주세요.
+    help: 예) 유치부, 저학년, 고학년
+    type: text
+    required: true
+    example: 유치부, 저학년, 고학년
+  - id: coach_count
+    text: 원장님 말고 코치나 직원은 몇 명인가요?
+    type: choice
+    options: [없음, 1~2명, 3명 이상]
+    required: false
+
+  # --- 2~4. 지금 명부 관리와 반복 일 ---
+  - id: roster_method
+    text: 지금 회원 명부는 어디에 관리하시나요? 해당하는 것을 모두 골라 주세요.
+    type: multi
+    options: [엑셀, 종이, 카톡, 관리 프로그램, 따로 없음]
+    required: true
+  - id: monthly_changes
+    text: 신규 등록, 휴원·퇴원, 반 변경이 한 달에 몇 건쯤 되나요?
+    type: choice
+    options: [5건 이하, 6~15건, 16건 이상]
+    required: true
+  - id: pain_points
+    text: 가장 귀찮은 반복 일을 3개까지 골라 주세요.
+    type: multi
+    max: 3
+    options: [학부모 공지, 회비 안내, 차량 동선, 대회 일정, 출결 확인, 상담 기록]
+    required: true
+  - id: has_vehicle
+    text: 차량 운행을 하시나요?
+    type: yes_no
+    required: true
+  - id: has_tournaments
+    text: 대회나 친선 경기에 나가시나요?
+    type: yes_no
+    required: true
+  - id: monthly_fee
+    text: 회비를 매달 받으시나요?
+    type: yes_no
+    required: true
+
+  # --- 5~6. 쓰는 도구와 AI ---
+  - id: phone
+    text: 휴대폰 기종은 무엇인가요?
+    type: choice
+    options: [아이폰, 안드로이드]
+    required: true
+  - id: has_google_calendar
+    text: 구글 캘린더를 쓰고 계신가요?
+    type: yes_no
+    required: true
+  - id: has_notion
+    text: 노션 계정이 있으신가요?
+    type: yes_no
+    required: true
+  - id: ai_tool
+    text: 지금 쓰시는 AI가 있나요?
+    type: choice
+    options: [피클, ChatGPT, Claude, 없음]
+    required: true
+
+  # --- 7. 기록하지 않을 정보 ---
+  - id: exclude_info
+    text: 어느 데이터베이스에도 적지 않을 정보를 골라 주세요. 건강 정보와 가정사는 항상 빠집니다.
+    type: multi
+    options: [건강 정보, 가정사, 학교 성적, 아이 사진]
+    locked: [건강 정보, 가정사]
+    required: true
+
+  # --- 8. 학부모 연락과 브리핑 ---
+  - id: parent_channel
+    text: 학부모님께는 주로 어떻게 연락하시나요?
+    type: choice
+    required: true
+    options:
+      - label: 카카오톡 단체방
+        vars: { notice_target: 학부모 카카오톡 단체방에 올릴 }
+      - label: 문자
+        vars: { notice_target: 학부모님께 문자로 보낼 }
+      - label: 네이버 밴드
+        vars: { notice_target: 학부모 네이버 밴드에 올릴 }
+  - id: notice_tone
+    text: 공지문 말투는 어느 쪽이 좋으세요?
+    type: choice
+    required: true
+    options:
+      - label: 정중하게
+        vars: { tone_rule: "존댓말로 정중하게, 이모지 없이" }
+      - label: 친근하게
+        vars: { tone_rule: "존댓말이되 친근하게, 이모지는 2개까지" }
+  - id: briefing_time
+    text: 아침 브리핑은 몇 시에 받을까요?
+    type: choice
+    options: [오전 7시, 오전 8시, 오전 9시]
+    default: 오전 8시
+    required: true
+
+# 지시문 1단계에서 만들 노션 데이터베이스.
+# enabled: false는 규칙이 켜 줄 때만 들어갑니다. required: true는 고객이 끌 수 없습니다.
+databases:
+  - id: members
+    name: 회원 명부
+    required: true
+    fields:
+      - { name: 이름, required: true }
+      - 학년
+      - { name: 반, options_from: class_names }
+      - 보호자 이름
+      - { name: 보호자 연락처, required: true }
+      - 등록일
+      - { name: 상태, options: [재원, 휴원, 퇴원], required: true }
+      - 비고
+  - id: records
+    name: 출결·상담 기록
+    fields:
+      - 날짜
+      - { name: 회원, relation: members }
+      - { name: 종류, options: [출석, 결석, 상담] }
+      - 내용
+  - id: schedule
+    name: 일정
+    fields:
+      - 날짜
+      - { name: 종류, options: [수업, 행사] }
+      - 제목
+      - 대상 반
+  - id: fees
+    name: 회비
+    enabled: false
+    fields:
+      - 월
+      - { name: 회원, relation: members }
+      - 금액
+      - 납부일
+      - { name: 상태, options: [완납, 미납] }
+
+# 지시문 2단계의 캘린더 말머리 규칙
+calendar_tags:
+  - id: consult
+    tag: "[상담] 이름"
+    action: "{{db.records}}에 상담으로 추가"
+  - id: leave
+    tag: "[휴원] 이름, [퇴원] 이름"
+    action: "{{db.members}} 상태를 바꾸기 전에 나에게 확인"
+  - id: tournament
+    enabled: false
+    tag: "[대회] 대회명"
+    action: "{{db.schedule}}에 대회로 추가"
+  - id: vehicle
+    enabled: false
+    tag: "[차량] 반 이름"
+    action: "{{db.schedule}}에 차량으로 추가"
+  - id: fee_deadline
+    enabled: false
+    tag: "[마감] 회비"
+    action: 그달 미납자 목록을 만들어 알려 주기
+
+# 지시문 4단계의 아침 브리핑 항목
+briefing:
+  - { id: classes, text: 오늘 수업이 있는 반 }
+  - { id: consults, text: 오늘 상담 }
+  - { id: tournament, enabled: false, text: 이번 주 대회 일정 }
+  - { id: vehicle, enabled: false, text: 이번 주 차량 일정 }
+  - { id: fees, enabled: false, text: 이번 달 미납 회비 건수 }
+
+# 지시문 3단계 사진 등록 미니앱
+mini_app:
+  db: members
+  capture: [이름, 학년, 반, 보호자 이름, 보호자 연락처]
+
+rules:
+  - when: { has_vehicle: true }
+    then:
+      - add_option: { db: schedule, field: 종류, value: 차량, before: 행사 }
+      - enable: calendar_tags.vehicle
+      - enable: briefing.vehicle
+  - when: { has_tournaments: true }
+    then:
+      - add_option: { db: schedule, field: 종류, value: 대회, before: 행사 }
+      - enable: calendar_tags.tournament
+      - enable: briefing.tournament
+  - when: { monthly_fee: true }
+    then:
+      - enable: databases.fees
+      - enable: calendar_tags.fee_deadline
+      - enable: briefing.fees
+  - when: { ai_tool: 없음 }
+    then:
+      - guide: pickle-install
+  - when: { ai_tool: { in: [ChatGPT, Claude] } }
+    then:
+      - guide: other-ai
+  - when: { phone: 아이폰 }
+    then:
+      - guide: ios-version
+  - when: { has_notion: false }
+    then:
+      - guide: notion-signup
+  - when: { has_google_calendar: false }
+    then:
+      - guide: google-calendar
+  - when: { member_count: 100명 이상 }
+    then:
+      - guide: setup-service
+
+# 규칙이 띄우는 "먼저 할 일" 안내
+guides:
+  pickle-install:
+    title: 피클 설치
+    body: 피클은 초대 링크나 대기열로 가입합니다. 가입하고 앱을 설치한 뒤에 1단계를 시작하세요.
+  other-ai:
+    title: 지금 쓰시는 AI에 대하여
+    body: 지금은 피클용 지시문만 드립니다. ChatGPT·Claude용 지시문은 준비 중이며, 준비되면 앱에서 알려 드립니다.
+  ios-version:
+    title: 아이폰 iOS 버전 확인
+    body: 피클은 iOS 17 이상에서 쓸 수 있습니다. 설정 → 일반 → 정보에서 iOS 버전을 확인하세요.
+  notion-signup:
+    title: 노션 가입
+    body: notion.com에서 무료로 가입하세요. 피클과 노션을 연결할 때 이 계정을 씁니다.
+  google-calendar:
+    title: 구글 캘린더 준비
+    body: 구글 계정으로 캘린더를 열고, 교실 일정을 적을 캘린더를 하나 정하세요.
+  setup-service:
+    title: 세팅 대행도 검토해 보세요
+    body: 회원이 100명 이상이면 기존 명부를 옮겨 넣는 일이 큽니다. 초기 자료 채우기가 포함된 세팅 대행을 함께 검토해 보세요.
+
+# 무료 진단 (가입 없이 5문항)
+diagnosis:
+  questions: [member_count, roster_method, monthly_changes, pain_points, ai_tool]
+  sample_tag_count: 2
+  recommendations:
+    - when: { all: [{ member_count: 100명 이상 }, { roster_method: { includes: 종이 } }] }
+      product: setup_service
+      reason: 종이 명부로 100명 이상을 관리하고 계셔서 기존 명부를 옮겨 넣는 일이 가장 큽니다. 초기 자료 채우기가 포함된 세팅 대행을 권합니다.
+    - when: { all: [{ monthly_changes: 16건 이상 }, { ai_tool: 없음 }] }
+      product: setup_service
+      reason: 인원 변동이 잦은데 아직 AI를 쓰지 않으셔서, 처음 한 번은 함께 세팅하고 사용법을 익히시는 편이 빠릅니다.
+  default:
+    product: self_pass
+    reason: 지금 규모라면 앱의 안내를 따라 혼자 세팅하실 수 있습니다.
+
+# AI별 지시문 틀 (templates/<AI>/ 폴더)
+templates:
+  pickle:
+    - { file: step1.md, title: 노션 데이터베이스 }
+    - { file: step2.md, title: 캘린더 기록 규칙 }
+    - { file: step3.md, title: 사진 등록 미니앱 }
+    - { file: step4.md, title: 아침 브리핑 }
+    - { file: step5.md, title: 공지문 초안 }

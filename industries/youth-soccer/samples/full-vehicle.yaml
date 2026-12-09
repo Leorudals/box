@@ -1,0 +1,27 @@
+description: 회원 60명, 차량·대회·회비 모두 있음, 피클 사용 중, 추천 화면에서 등번호 칸 추가·비고 칸 삭제
+ai: pickle
+answers:
+  academy_name: 전북 유소년 FC
+  director_name: 김철수
+  member_count: 31~100명
+  class_names: 미취학반, 1~2학년반, 3~4학년반, 5~6학년반
+  coach_count: 1~2명
+  roster_method: [엑셀, 카톡]
+  monthly_changes: 6~15건
+  pain_points: [차량 동선, 대회 일정, 학부모 공지]
+  has_vehicle: true
+  has_tournaments: true
+  monthly_fee: true
+  phone: 안드로이드
+  has_google_calendar: true
+  has_notion: true
+  ai_tool: 피클
+  exclude_info: [건강 정보, 가정사, 학교 성적]
+  parent_channel: 네이버 밴드
+  notice_tone: 정중하게
+  briefing_time: 오전 7시
+adjustments:
+  add_fields:
+    members: [등번호]
+  remove_fields:
+    members: [비고]
