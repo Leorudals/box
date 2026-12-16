@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\"",
     "render": "node tools/render-prompt.mjs",
-    "update-expected": "node tools/update-expected.mjs"
+    "update-expected": "node tools/update-expected.mjs",
+    "media": "node tools/gemini/agy-media.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -13,6 +13,7 @@
 | `tools/` | 지시문 생성기. 1단계부터 웹앱도 같은 코드를 씀 |
 | `tests/` | 자동 시험 |
 | `docs/phase0/` | 피클 시험 키트, 시험용 가상 신청서, 계정 준비 안내 |
+| `tools/gemini/`, `.claude/skills/gemini-media/` | 영상 분석·음성 요약·그림 생성을 agy로 제미나이 4에게 맡기는 도구. 안내는 [docs/gemini-media-setup.md](docs/gemini-media-setup.md) |
 
 ## 명령
 
@@ -23,6 +24,7 @@ npm run update-expected                    # 설정을 고친 뒤 예시 지시�
 npm run render -- industries/youth-soccer industries/youth-soccer/samples/small-basic.yaml
 npm run render -- industries/youth-soccer industries/youth-soccer/samples/small-basic.yaml --diagnosis
 npm run render -- industries/youth-soccer --check
+npm run media -- check                     # 제미나이(agy) 연결 확인. video/audio/image도 같은 방식
 ```
 
 ## 지시문 틀 문법
