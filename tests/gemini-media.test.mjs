@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   parseStream,
+  permissionNotices,
   extractJson,
   audioBitrateFor,
   parseSpokenDuration,
@@ -17,22 +18,38 @@ import { renderReport } from '../tools/gemini/report.mjs';
 import { ROOT } from '../tools/lib/paths.mjs';
 
 describe('제미나이 미디어: 기록 읽기', () => {
-  test('stream-json에서 모델 이름과 최종 답을 뽑음', () => {
+  test('공식 stream-json에서 모델·답·구조화된 결과를 뽑음', () => {
     const raw = [
-      '{"type":"init","model":"gemini-4-neon-high"}',
+      '{"event":"init","conversation_id":"c","init":{"model":"gemini-4-neon-high","permission_mode":"auto"}}',
+      '{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"연결 "}}',
+      '{"event":"step_update","step_update":{"step_type":"tool","subagent_info":{"subagents":[{"type_name":"image-agent"}]}}}',
       '잡음 줄',
-      '{"type":"assistant","delta":"연결 "}',
-      '{"type":"result","result":"연결 확인"}',
+      '{"event":"result","result":{"status":"SUCCESS","response":"연결 확인","structured_output":{"a":1}}}',
     ].join('\n');
     const p = parseStream(raw);
     assert.deepEqual(p.models, ['gemini-4-neon-high']);
+    assert.deepEqual(p.subagents, ['image-agent']);
     assert.equal(p.text, '연결 확인');
+    assert.deepEqual(p.structured, { a: 1 });
+    assert.equal(p.status, 'SUCCESS');
     assert.equal(p.error, null);
   });
 
-  test('result가 없으면 조각을 이어 붙임', () => {
-    const p = parseStream('{"type":"assistant","delta":"가"}\n{"type":"assistant","delta":"나"}');
-    assert.equal(p.text, '가나');
+  test('실패 상태와 오류 문구를 그대로 가져옴', () => {
+    const p = parseStream('{"event":"result","result":{"status":"ERROR","response":"","error":"invalid model selection"}}');
+    assert.equal(p.status, 'ERROR');
+    assert.equal(p.error, 'invalid model selection');
+  });
+
+  test('끝 결과가 없으면 문제로 봄', () => {
+    const p = parseStream('{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"가"}}');
+    assert.equal(p.text, '가');
+    assert.match(p.error, /끝 결과/);
+  });
+
+  test('조용히 거절된 권한 안내를 찾아냄', () => {
+    assert.equal(permissionNotices('progress...\nnotice: write_to_file was soft-denied\n').length, 1);
+    assert.equal(permissionNotices('progress only').length, 0);
   });
 
   test('코드 울타리 안의 JSON도 꺼냄', () => {
@@ -110,12 +127,13 @@ describe('제미나이 미디어: 확인 칸', () => {
 describe('제미나이 미디어: 가짜 agy로 끝까지 실행', () => {
   const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
   const work = mkdtempSync(join(tmpdir(), 'gemini-media-'));
-  const run = (...a) =>
-    spawnSync(process.execPath, [join(ROOT, 'tools/gemini/agy-media.mjs'), ...a, '--out', join(work, 'out'), '--no-open'], {
+  const runWith = (mode, out, ...a) =>
+    spawnSync(process.execPath, [join(ROOT, 'tools/gemini/agy-media.mjs'), ...a, '--out', join(work, out), '--no-open'], {
       cwd: work,
       encoding: 'utf8',
-      env: { ...process.env, AGY_BIN: join(ROOT, 'tests/fixtures/fake-agy.mjs') },
+      env: { ...process.env, AGY_BIN: join(ROOT, 'tests/fixtures/fake-agy.mjs'), FAKE_AGY_MODE: mode },
     });
+  const run = (...a) => runWith('', 'out', ...a);
 
   test('연결 확인', () => {
     const r = run('check');
@@ -140,5 +158,20 @@ describe('제미나이 미디어: 가짜 agy로 끝까지 실행', () => {
     const dir = readdirSync(join(work, 'out')).find((d) => d.endsWith('-image'));
     assert.ok(existsSync(join(work, 'out', dir, 'scene-1.png')));
     assert.match(r.stdout, /nano-banana-3/);
+  });
+
+  test('agy가 실패하면 연결 안 됨으로 알림', () => {
+    const r = runWith('error', 'out-error', 'check');
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /quota exceeded/);
+    assert.match(r.stdout, /연결 안 됨/);
+  });
+
+  test('그림 저장 권한이 조용히 거절되면 실패로 보고함', () => {
+    const r = runWith('deny', 'out-deny', 'image', '커피잔');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const dir = readdirSync(join(work, 'out-deny')).find((d) => d.endsWith('-image'));
+    const html = readFileSync(join(work, 'out-deny', dir, 'report.html'), 'utf8');
+    assert.match(html, /권한 거절/);
   });
 });

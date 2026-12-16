@@ -17,14 +17,15 @@ description: 영상 분석, 긴 음성 요약, 그림 생성을 안티그래비�
 | 콘티 여러 컷 그림 | 장면 설명을 `["컷1", "컷2", ...]` JSON 파일로 저장한 뒤 `node tools/gemini/agy-media.mjs image <파일>.json` |
 | 연결 확인 | `node tools/gemini/agy-media.mjs check` |
 
-처음 쓰기 전이나 오류가 나면 `check`부터 돌린다. agy 설치·로그인 안내는 `docs/gemini-media-setup.md`에 있다.
+처음 쓰기 전이나 오류가 나면 `check`부터 돌린다. 스크립트는 `agy -p`에 `--model`, `--output-format stream-json`, `--json-schema`, `--print-timeout`을 붙여 부른다 (규칙: https://antigravity.google/docs/cli/headless/). agy 설치·로그인 안내는 `docs/gemini-media-setup.md`에 있다.
 
 ## 꼭 지킬 것
 
 - 영상·음성을 여러 조각으로 잘라 넣지 않는다. 100MB가 넘으면 스크립트가 길이는 그대로 두고 품질만 낮춘 사본을 만든다. 사본도 100MB를 넘으면 멈추고 사람에게 알린다.
 - 몇 분, 길면 수십 분 걸려도 중간에 끊지 않는다. Bash 도구는 `timeout`을 600000으로 주고, 더 길 것 같으면(1시간 넘는 음성) `run_in_background`로 돌려 끝날 때까지 기다린다.
 - 그림은 사용 한도가 적다. 시험은 1장만, 실전도 한 번에 4장 이하(`--max`)로 한다. 실패하면 스크립트가 20초·60초·120초 쉬며 최대 4번 시도한다. 그래도 실패한 컷만 따로 다시 돌린다.
-- agy 설정(`~/.agy` 등)을 바꿔야 하면 먼저 사본을 남기고, 되돌리는 방법을 사람에게 알린다.
+- agy 설정 파일(`~/.gemini/antigravity-cli/settings.json`)을 바꿔야 하면 먼저 사본(`settings.json.bak-<날짜>`)을 남기고, 되돌리는 방법을 사람에게 알린다.
+- `--dangerously-skip-permissions`(모든 도구 자동 승인)는 쓰지 않는다. 권한이 필요하면 설정 파일의 `permissions.allow`에 필요한 것만 좁게 넣는다.
 - 결과물(분석·요약·기획·검산)은 마크다운 문서가 아니라 한국어 HTML 한 장으로 만든다. 스크립트가 `media-results/<시각>-<종류>/report.html`을 만들어 연다. 후속 기획(카피, 콘티 등)도 같은 폴더에 HTML로 저장한다.
 - 계정을 여럿이 나눠 쓰거나 agy 로그인 정보를 다른 프로그램이 직접 읽게 하지 않는다 (안티그래비티 약관 6조).
 
@@ -44,5 +45,6 @@ description: 영상 분석, 긴 음성 요약, 그림 생성을 안티그래비�
 | --- | --- |
 | `'agy' 명령을 찾지 못했습니다` | `docs/gemini-media-setup.md` 1단계 안내 |
 | 로그인 요청, 권한 오류 | 사람이 새 터미널에서 `agy`를 직접 실행해 로그인 (클로드가 대신 하지 않음) |
-| agy가 도구 실행 승인을 기다리며 멈춤 | `agy --help`에서 무인 실행용 자동 승인 옵션을 찾아 `AGY_EXTRA_ARGS`로 넘긴다 |
+| 확인 칸에 "권한 거절" | 무인 실행에서 승인 못 받은 도구는 조용히 거절된다. stderr 안내문에 나온 규칙을 사본을 남긴 뒤 `~/.gemini/antigravity-cli/settings.json`의 `permissions.allow`에 넣고 다시 돌린다 |
+| `invalid model selection` | 새 터미널에서 `agy models`로 정확한 모델 이름을 확인해 `--model`로 넘긴다 |
 | 사용 한도 초과 | 사람에게 새 터미널에서 `agy usage`로 확인하라고 안내 |

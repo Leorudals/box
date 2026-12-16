@@ -4,14 +4,19 @@ export const DEFAULT_MODEL = 'gemini-4-neon-high';
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 제미나이가 한 번에 받는 최대 크기
 export const TARGET_UPLOAD_BYTES = 90 * 1024 * 1024; // 여유를 두고 맞출 크기
 
-// agy --output-format stream-json 한 줄씩을 읽어 모델 이름과 최종 답을 뽑는다.
-// 형식이 버전마다 조금 달라도 버티도록 흔한 필드 이름을 모두 살핀다.
+// agy --output-format stream-json 기록을 읽는다 (antigravity.google/docs/cli/headless 기준).
+//   {"event":"init","init":{"model":"gemini-4-neon-high","permission_mode":"auto",...}}
+//   {"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"..."}}
+//   {"event":"step_update","step_update":{"step_type":"tool","subagent_info":{"subagents":[{"type_name":"..."}]}}}
+//   {"event":"result","result":{"status":"SUCCESS","response":"...","structured_output":{...},"error":"..."}}
+// --model을 준 무인 실행은 다른 모델로 몰래 바꾸지 않고 실패하므로, SUCCESS면 init.model이 실제로 답한 모델이다.
 export function parseStream(raw) {
-  const events = [];
   const models = new Set();
+  const subagents = new Set();
   const deltas = [];
+  const toolErrors = [];
+  let events = 0;
   let result = null;
-  let error = null;
 
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
@@ -22,44 +27,41 @@ export function parseStream(raw) {
     } catch {
       continue;
     }
-    events.push(ev);
-    collectModels(ev, models);
-    if (ev.type === 'error' || ev.error) error = textOf(ev.error) || textOf(ev.message) || 'agy가 오류를 알렸습니다';
-    if (ev.type === 'result' || ev.type === 'final' || ev.type === 'done') {
-      const t = textOf(ev.result) || textOf(ev.response) || textOf(ev.text) || textOf(ev.content);
-      if (t) result = t;
-      if (ev.is_error || ev.subtype === 'error') error = t || error || 'agy가 실패로 끝났습니다';
-    } else {
-      const t = textOf(ev.delta) || textOf(ev.text) || (ev.role === 'assistant' || ev.type === 'assistant' ? textOf(ev.message) || textOf(ev.content) : '');
-      if (t) deltas.push(t);
+    events++;
+    const type = ev.event ?? ev.type;
+    if (type === 'init') {
+      const m = ev.init?.model ?? ev.model;
+      if (m) models.add(m);
+    } else if (type === 'step_update') {
+      const st = ev.step_update ?? {};
+      if (st.step_type === 'agent_response' && st.text_delta) deltas.push(st.text_delta);
+      for (const sa of st.subagent_info?.subagents ?? []) if (sa.type_name) subagents.add(sa.type_name);
+      if (st.tool_info?.error) toolErrors.push(`${st.tool_name ?? st.tool_info.name}: ${st.tool_info.error.message ?? st.tool_info.error.type}`);
+    } else if (type === 'result') {
+      result = ev.result ?? {};
     }
   }
 
+  const status = result?.status ?? (events ? 'RUNNING' : 'NO_OUTPUT');
   return {
-    events: events.length,
+    events,
+    status,
     models: [...models],
-    text: result ?? deltas.join(''),
-    error,
+    subagents: [...subagents],
+    text: result?.response || deltas.join(''),
+    structured: result?.structured_output ?? null,
+    error: status === 'SUCCESS' ? null : result?.error || (result ? `agy가 ${status} 상태로 끝났습니다` : 'agy가 끝 결과를 보내지 않았습니다'),
+    toolErrors,
   };
 }
 
-function collectModels(value, models, depth = 0) {
-  if (!value || typeof value !== 'object' || depth > 5) return;
-  for (const [k, v] of Object.entries(value)) {
-    if (typeof v === 'string' && /^(model|model_name|modelName|served_model|agent_model)$/.test(k) && v.trim()) {
-      models.add(v.trim());
-    } else if (typeof v === 'object') {
-      collectModels(v, models, depth + 1);
-    }
-  }
-}
-
-function textOf(v) {
-  if (v == null) return '';
-  if (typeof v === 'string') return v;
-  if (Array.isArray(v)) return v.map(textOf).join('');
-  if (typeof v === 'object') return textOf(v.text ?? v.content ?? v.message ?? '');
-  return '';
+// 무인 실행에서 승인을 못 받은 도구는 조용히 거절되고 종료 코드는 0이다. stderr 안내문으로 찾아낸다.
+export function permissionNotices(stderr) {
+  return String(stderr ?? '')
+    .split('\n')
+    .filter((l) => /soft-denied|permission|denied|requires approval|승인|권한/i.test(l))
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 // 제미나이 답에서 JSON 객체를 꺼낸다. 코드 울타리(```json)나 앞뒤 설명이 붙어 있어도 된다.

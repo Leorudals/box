@@ -7,7 +7,8 @@
 //   node tools/gemini/agy-media.mjs image <장면 설명 | 장면 목록.json> [--max 4]
 //
 // 공통 옵션: --model gemini-4-neon-high  --out media-results  --no-open  --timeout-min 90
-// 환경 변수: AGY_BIN(기본 agy), AGY_EXTRA_ARGS(agy에 덧붙일 옵션, 예: 자동 승인 옵션)
+// 환경 변수: AGY_BIN(기본 agy), AGY_EXTRA_ARGS(agy에 덧붙일 옵션)
+// agy 무인 실행 규칙: https://antigravity.google/docs/cli/headless/
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
@@ -20,6 +21,7 @@ import {
   formatDuration,
   isUrl,
   parseStream,
+  permissionNotices,
 } from './lib.mjs';
 import { renderReport } from './report.mjs';
 
@@ -51,55 +53,97 @@ const target = rest.join(' ').trim();
 const COMMON_RULES = `
 꼭 지킬 것:
 - 파일이나 영상을 조각내지 말고 처음부터 끝까지 한 번에 보고 들을 것.
-- 못 본 부분이나 못 들은 부분이 있으면 지어내지 말고 unread_note에 적을 것.
+- 못 본 부분이나 못 들은 부분이 있으면 지어내지 말고 unread_note에 적을 것. 다 봤으면 빈 글자.
 - 모든 글은 한국어로, 개발 용어 없이 누구나 읽을 수 있게 쓸 것.
-- 답은 아래 JSON 하나만. 앞뒤에 다른 말을 붙이지 말 것.`;
+- 답은 주어진 형식(JSON 스키마)에 맞출 것.`;
+
+const str = (description) => ({ type: 'string', description });
+const strList = (description) => ({ type: 'array', items: { type: 'string' }, description });
+
+const SCHEMAS = {
+  video: {
+    type: 'object',
+    properties: {
+      how_watched: { type: 'string', enum: ['파일 통째로', '브라우저 화면만', '못 봄'], description: '영상을 어떻게 봤는지' },
+      heard_audio: { type: 'boolean', description: '소리(말·음악·효과음)를 실제로 들었는지' },
+      duration_said: str('영상 전체 길이, 예: 0:31'),
+      summary: str('한눈에 보기 요약 3~5문장'),
+      key_points: strList('이 영상이 효과적인 이유나 원리'),
+      scenes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { time: str('예: 0:00-0:04'), seen: str('화면에 보인 것'), said: str('말·자막'), music: str('배경음악 분위기'), sfx: str('효과음') },
+          required: ['time', 'seen', 'said', 'music', 'sfx'],
+        },
+      },
+      last_part: str('영상 마지막 장면에 실제로 나온 것'),
+      unread_note: str('못 보거나 못 들은 부분. 없으면 빈 글자'),
+    },
+    required: ['how_watched', 'heard_audio', 'duration_said', 'summary', 'key_points', 'scenes', 'last_part', 'unread_note'],
+  },
+  audio: {
+    type: 'object',
+    properties: {
+      duration_said: str('음성 전체 길이, 예: 1:52:03'),
+      summary: str('전체 요약 5~8문장'),
+      key_points: strList('핵심 내용'),
+      sections: {
+        type: 'array',
+        items: { type: 'object', properties: { time: str('예: 0:00-10:00'), summary: str('이 구간 요약') }, required: ['time', 'summary'] },
+      },
+      last_part: str('마지막 1분에 실제로 나온 말'),
+      unread_note: str('못 들은 부분. 없으면 빈 글자'),
+    },
+    required: ['duration_said', 'summary', 'key_points', 'sections', 'last_part', 'unread_note'],
+  },
+  image: {
+    type: 'object',
+    properties: {
+      saved_file: str('저장한 그림 파일 경로'),
+      image_agent: str('그림을 그린 도구나 모델 이름'),
+      missing: strList('장면 설명에 있는데 그림에 빠진 인물·소품·동작'),
+    },
+    required: ['saved_file', 'image_agent', 'missing'],
+  },
+};
 
 function videoPrompt(src) {
   return `다음 영상을 직접 보고 들어서 분석해 줘: ${src}
-${COMMON_RULES}
-{
-  "how_watched": "파일 통째로" | "브라우저 화면만" | "못 봄",
-  "heard_audio": true | false,
-  "duration_said": "영상 전체 길이 (예: 0:31)",
-  "summary": "한눈에 보기 요약 3~5문장",
-  "key_points": ["이 영상이 효과적인 이유나 원리"],
-  "scenes": [{"time": "0:00-0:04", "seen": "화면에 보인 것", "said": "말·자막", "music": "배경음악 분위기", "sfx": "효과음"}],
-  "last_part": "영상 마지막 장면에 실제로 나온 것",
-  "unread_note": ""
-}`;
+장면마다 화면에 보인 것, 말·자막, 배경음악, 효과음을 나눠 정리해 줘.
+${COMMON_RULES}`;
 }
 
 function audioPrompt(src) {
-  return `다음 음성 파일을 처음부터 끝까지 들고 요약해 줘: ${src}
-${COMMON_RULES}
-{
-  "duration_said": "음성 전체 길이 (예: 1:52:03)",
-  "summary": "전체 요약 5~8문장",
-  "key_points": ["핵심 내용"],
-  "sections": [{"time": "0:00-10:00", "summary": "이 구간 요약"}],
-  "last_part": "마지막 1분에 실제로 나온 말",
-  "unread_note": ""
-}`;
+  return `다음 음성 파일을 처음부터 끝까지 듣고 요약해 줘: ${src}
+전체 요약, 핵심 내용, 구간별 요약을 만들어 줘.
+${COMMON_RULES}`;
 }
 
 function imagePrompt(scene, file) {
   return `다음 장면을 그림 한 장으로 그려서 ${file} 파일로 저장해 줘. 그림 생성 도구(나노 바나나 3)를 써.
 장면: ${scene}
-저장한 뒤 그림을 직접 보고 장면 설명과 대조해서, 아래 JSON 하나만 답해 줘.
-{"saved_file": "${file}", "image_agent": "그림을 그린 도구나 모델 이름", "missing": ["장면 설명에 있는데 그림에 빠진 인물·소품·동작"]}`;
+저장한 뒤 그림을 직접 보고 장면 설명과 대조해서, 빠진 인물·소품·동작을 알려 줘.`;
 }
 
-function runAgy(prompt, logFile) {
-  const cmd = [...EXTRA, '-p', prompt, '--model', MODEL, '--output-format', 'stream-json'];
+function runAgy(prompt, logFile, schemaFile) {
+  const cmd = [
+    ...EXTRA,
+    '-p', prompt,
+    '--model', MODEL,
+    '--output-format', 'stream-json',
+    '--print-timeout', `${TIMEOUT_MIN}m`,
+    ...(schemaFile ? ['--json-schema', schemaFile] : []),
+  ];
   return new Promise((resolvePromise) => {
     const child = spawn(AGY, cmd, { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
+    // agy의 --print-timeout이 먼저 끝내야 정상. 혹시 멈추면 5분 더 기다린 뒤 끊는다.
     const timer = setTimeout(() => {
-      err += `\n${TIMEOUT_MIN}분이 지나 멈췄습니다.`;
+      err += `\n${TIMEOUT_MIN + 5}분이 지나 멈췄습니다.`;
       child.kill('SIGTERM');
-    }, TIMEOUT_MIN * 60 * 1000);
+    }, (TIMEOUT_MIN + 5) * 60 * 1000);
     child.stdout.on('data', (d) => {
       out += d;
       process.stderr.write('.');
@@ -116,6 +160,25 @@ function runAgy(prompt, logFile) {
       resolvePromise({ code, out, err });
     });
   });
+}
+
+// 실행 한 번의 결과를 정리한다. 실패 이유와 조용히 거절된 권한까지 모은다.
+function summarize(r) {
+  const parsed = parseStream(r.out);
+  const denied = permissionNotices(r.err);
+  const problems = [];
+  if (r.code !== 0) problems.push(`종료 코드 ${r.code}`);
+  if (parsed.error) problems.push(parsed.error);
+  if (r.code !== 0 && !parsed.error && r.err.trim()) problems.push(r.err.trim().slice(0, 300));
+  problems.push(...parsed.toolErrors, ...denied.map((d) => `권한 거절: ${d}`));
+  const data = parsed.structured ?? extractJson(parsed.text);
+  return { ...parsed, data, problems, denied };
+}
+
+function writeSchema(dir, name) {
+  const file = join(dir, `${name}-schema.json`);
+  writeFileSync(file, JSON.stringify(SCHEMAS[name], null, 2));
+  return relative(process.cwd(), file);
 }
 
 function probeSeconds(file) {
@@ -167,11 +230,11 @@ async function main() {
     const dir = join(OUT_ROOT, `${stamp()}-check`);
     mkdirSync(dir, { recursive: true });
     const r = await runAgy("응답에 '연결 확인'이라고만 적어 줘.", join(dir, 'agy-log.jsonl'));
-    const parsed = parseStream(r.out);
-    console.log(`실제로 답한 모델: ${parsed.models.join(', ') || '(기록에 없음)'}`);
-    console.log(`응답: ${parsed.text.trim() || '(없음)'}`);
-    if (r.code !== 0 || parsed.error) console.log(`문제: ${parsed.error || r.err.trim()}`);
-    const ok = r.code === 0 && parsed.text.includes('연결 확인');
+    const sum = summarize(r);
+    console.log(`실제로 답한 모델: ${sum.status === 'SUCCESS' ? sum.models.join(', ') || '(기록에 없음)' : '(실패라 확인 못 함)'}`);
+    console.log(`응답: ${sum.text.trim() || '(없음)'}`);
+    for (const p of sum.problems) console.log(`문제: ${p}`);
+    const ok = r.code === 0 && sum.status === 'SUCCESS' && sum.text.includes('연결 확인');
     console.log(ok ? '결과: 연결됨' : '결과: 연결 안 됨. docs/gemini-media-setup.md의 "문제가 생기면"을 보세요.');
     process.exit(ok ? 0 : 1);
   }
@@ -199,20 +262,19 @@ async function main() {
     const prompt = kind === 'video' ? videoPrompt(sendPath) : audioPrompt(sendPath);
     writeFileSync(join(dir, 'request.txt'), prompt);
     console.error(`제미나이에게 ${kind === 'video' ? '영상 분석' : '음성 요약'}을 맡겼습니다. 몇 분 걸릴 수 있으니 끝까지 기다립니다`);
-    const r = await runAgy(prompt, logFile);
-    const parsed = parseStream(r.out);
-    const data = extractJson(parsed.text);
-    evidence['agy 종료 코드'] = r.code;
-    if (parsed.error || r.code !== 0) evidence['agy 오류'] = parsed.error || r.err.trim().slice(0, 500);
+    const r = await runAgy(prompt, logFile, writeSchema(dir, kind));
+    const sum = summarize(r);
+    evidence['agy 종료 상태'] = `${sum.status} (종료 코드 ${r.code})`;
+    if (sum.problems.length) evidence['agy 문제'] = sum.problems.join(' / ');
     const checks = buildChecks({
       kind,
-      models: parsed.models,
+      models: sum.status === 'SUCCESS' ? sum.models : [],
       expectedModel: MODEL,
-      data,
+      data: sum.data,
       fileSec,
-      unreadable: r.code !== 0 ? `agy가 오류로 끝남 (${parsed.error || r.err.trim().slice(0, 120)})` : '',
+      unreadable: sum.problems.join(' / '),
     });
-    return finish(dir, { kind, source, checks, data, rawText: parsed.text || r.err, evidence });
+    return finish(dir, { kind, source, checks, data: sum.data, rawText: sum.text || r.err, evidence });
   }
 
   // image
@@ -226,6 +288,7 @@ async function main() {
   scenes = scenes.slice(0, MAX_IMAGES);
   const images = [];
   const models = new Set();
+  const schema = writeSchema(dir, 'image');
   for (const [i, scene] of scenes.entries()) {
     const index = i + 1;
     const file = relative(process.cwd(), join(dir, `scene-${index}.png`));
@@ -236,24 +299,27 @@ async function main() {
         console.error(`장면 ${index} 실패. ${waitSec}초 쉬고 다시 시도합니다 (${attempt}/4)`);
         await sleep(waitSec * 1000);
       }
-      const r = await runAgy(imagePrompt(scene, file), logFile);
-      const parsed = parseStream(r.out);
-      parsed.models.forEach((m) => models.add(m));
-      const info = extractJson(parsed.text) ?? {};
-      if (info.image_agent) models.add(info.image_agent);
+      const r = await runAgy(imagePrompt(scene, file), logFile, schema);
+      const sum = summarize(r);
+      if (sum.status === 'SUCCESS') sum.models.forEach((m) => models.add(m));
+      sum.subagents.forEach((m) => models.add(`그림 담당: ${m}`));
+      const info = sum.data ?? {};
+      if (info.image_agent) models.add(`그림 담당: ${info.image_agent}`);
       const saved = findImage(dir, index);
       if (saved) {
         result = { index, prompt: scene, file: basename(saved), missing: Array.isArray(info.missing) ? info.missing : undefined, attempts: attempt };
         break;
       }
-      result = { index, prompt: scene, error: parsed.error || r.err.trim().slice(0, 200) || '그림 파일이 저장되지 않음' };
+      result = { index, prompt: scene, error: sum.problems.join(' / ').slice(0, 300) || '그림 파일이 저장되지 않음' };
+      // 권한 거절이나 한도 초과는 기다려도 풀리지 않으니 다시 시도하지 않는다.
+      if (sum.denied.length || /quota|limit|한도/i.test(result.error)) break;
     }
     images.push(result);
     if (i < scenes.length - 1) await sleep(10_000); // 연달아 몰아서 요청하지 않기
   }
   const ok = images.filter((x) => x.file);
   const failed = images.filter((x) => !x.file);
-  evidence['그림 시도 횟수'] = images.map((x) => `장면 ${x.index}: ${x.attempts ?? '4회 모두 실패'}`).join(', ');
+  evidence['그림 시도 횟수'] = images.map((x) => `장면 ${x.index}: ${x.attempts ? `${x.attempts}번째에 성공` : '실패'}`).join(', ');
   const checks = buildChecks({ kind, models: [...models], expectedModel: MODEL, images: ok, missingImages: failed });
   return finish(dir, { kind, source: `장면 ${scenes.length}개`, checks, images, evidence });
 }
