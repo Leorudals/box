@@ -76,7 +76,9 @@ function body(kind, data, rawText, images) {
 ${images
   .map((img) =>
     img.file
-      ? `<figure><img src="${e(img.file)}" alt="장면 ${img.index}"><figcaption>장면 ${img.index}. ${e(img.prompt)}</figcaption></figure>`
+      ? `<figure><img src="${e(img.file)}" alt="장면 ${img.index}"><figcaption>장면 ${img.index}. ${e(img.prompt)}${
+          img.web && !img.web.error ? `<br>웹용 파일: ${e(img.web.path)} (${img.web.width}×${img.web.height}, ${img.web.kb}KB)` : ''
+        }</figcaption></figure>`
       : `<figure><figcaption>장면 ${img.index}: 생성 실패 (${e(img.error)}). ${e(img.prompt)}</figcaption></figure>`,
   )
   .join('\n')}`;

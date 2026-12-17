@@ -6,7 +6,9 @@
 //   node tools/gemini/agy-media.mjs audio <음성 파일>
 //   node tools/gemini/agy-media.mjs image <장면 설명 | 장면 목록.json> [--max 4]
 //        [--style "그림체 설명"] [--ref 기준그림.png,기준그림2.png] [--only 3,5 --into 이전결과폴더]
+//        [--size 1200x630] [--save-to public/images] [--name hero] [--format webp|png|jpg] [--quality 80]
 //   장면 목록.json: ["장면1", "장면2"] 또는 {"style": "...", "refs": ["..."], "pages": ["장면1", ...]}
+//   pages 항목은 {"scene": "...", "name": "hero", "size": "1600x900"}처럼 그림마다 이름·크기를 줄 수도 있다.
 //
 // 공통 옵션: --model gemini-4-neon-high  --out media-results  --no-open  --timeout-min 90
 // 환경 변수: AGY_BIN(기본 agy), AGY_EXTRA_ARGS(agy에 덧붙일 옵션)
@@ -24,6 +26,11 @@ import {
   isUrl,
   parseStream,
   permissionNotices,
+  parseSize,
+  aspectHint,
+  webFileName,
+  WEB_FORMATS,
+  HEAVY_KB,
 } from './lib.mjs';
 import { renderReport } from './report.mjs';
 
@@ -50,6 +57,11 @@ const STYLE = opt('style', '');
 const REFS = (opt('ref', '') || '').split(',').map((x) => x.trim()).filter(Boolean);
 const ONLY = (opt('only', '') || '').split(',').map(Number).filter((n) => n > 0);
 const INTO = opt('into', '');
+const SIZE = opt('size', '');
+const SAVE_TO = opt('save-to', '');
+const NAME = opt('name', '');
+const FORMAT = (opt('format', 'webp') || 'webp').toLowerCase().replace('jpeg', 'jpg');
+const QUALITY = Number(opt('quality', 80));
 const PAUSE_SEC = Number(process.env.AGY_PAUSE_SEC ?? 10); // 그림 사이 쉬는 시간
 const NO_OPEN = flag('no-open');
 const AGY = process.env.AGY_BIN || 'agy';
@@ -127,14 +139,18 @@ function audioPrompt(src) {
 ${COMMON_RULES}`;
 }
 
-function imagePrompt(scene, file, { style, refs }) {
+function imagePrompt(scene, file, { style, refs, size }) {
   const lines = [`다음 장면을 그림 한 장으로 그려서 ${file} 파일로 저장해 줘. 그림 생성 도구(나노 바나나 3)를 써.`];
+  if (size) {
+    lines.push(`그림 크기와 비율: ${aspectHint(size)}. 그림 생성 도구에서 이 비율에 가장 가까운 설정을 고를 것.`);
+    lines.push('나중에 정확한 크기로 잘라 쓰므로, 중요한 인물과 물건은 가운데 두고 가장자리는 잘려도 괜찮게 그릴 것.');
+  }
   if (style) lines.push(`모든 그림에 똑같이 지킬 그림체와 인물 모습: ${style}`);
   if (refs.length) {
     lines.push(`기준 그림: ${refs.join(', ')}`);
     lines.push('기준 그림을 그림 생성 도구에 참고 이미지로 넣어서, 인물의 얼굴·머리 모양·옷 색·그림체를 기준 그림과 똑같이 맞출 것.');
   }
-  lines.push('그림 안에 글자는 넣지 말 것 (글은 책에 따로 넣는다).');
+  lines.push('그림 안에 글자는 넣지 말 것 (글은 책이나 웹페이지에 따로 넣는다).');
   lines.push(`장면: ${scene}`);
   lines.push('저장한 뒤 그림을 직접 보고 장면 설명과 대조해서, 빠진 인물·소품·동작을 알려 줘.' + (refs.length ? ' 기준 그림과 인물 모습이 달라진 점도 missing에 적어 줘.' : ''));
   return lines.join('\n');
@@ -308,8 +324,22 @@ async function main() {
     scenes = [target];
   }
   for (const ref of refs) if (!existsSync(ref)) throw new Error(`기준 그림이 없습니다: ${ref}`);
+  if (!WEB_FORMATS.includes(FORMAT)) throw new Error(`--format은 ${WEB_FORMATS.join(', ')} 중 하나여야 합니다`);
   // 쪽 번호는 원래 순서를 지킨다. --only면 그 쪽만 다시 그린다.
-  let jobs = scenes.map((scene, i) => ({ index: i + 1, scene }));
+  let jobs = scenes.map((item, i) => {
+    const o = typeof item === 'string' ? { scene: item } : item;
+    if (!o?.scene) throw new Error(`${i + 1}번째 장면에 scene이 없습니다`);
+    return {
+      index: i + 1,
+      scene: o.scene,
+      name: o.name ?? (scenes.length === 1 ? NAME : NAME ? `${NAME}-${i + 1}` : ''),
+      size: parseSize(o.size ?? SIZE),
+    };
+  });
+  const wantsWeb = Boolean(SAVE_TO) || jobs.some((j) => j.size);
+  if (wantsWeb && spawnSync('ffmpeg', ['-version']).status !== 0) {
+    throw new Error('크기 맞추기와 웹용 변환에는 ffmpeg가 필요합니다. 맥은 brew install ffmpeg로 설치하세요.');
+  }
   if (ONLY.length) jobs = jobs.filter((j) => ONLY.includes(j.index));
   if (jobs.length > MAX_IMAGES) {
     throw new Error(`그림 ${jobs.length}장을 요청했는데 한 번에 ${MAX_IMAGES}장까지로 막혀 있습니다. 사용 한도를 확인하고 --max ${jobs.length}를 붙여 다시 실행하세요.`);
@@ -319,7 +349,7 @@ async function main() {
   const images = [];
   const models = new Set();
   const schema = writeSchema(dir, 'image');
-  for (const [i, { index, scene }] of jobs.entries()) {
+  for (const [i, { index, scene, name, size }] of jobs.entries()) {
     const file = relative(process.cwd(), join(dir, `scene-${index}.png`));
     let result = { index, prompt: scene, error: '시도 안 함' };
     // 다시 그리는 쪽은 이전 그림을 지우지 않고 이름만 바꿔 남긴다.
@@ -331,7 +361,7 @@ async function main() {
         console.error(`장면 ${index} 실패. ${waitSec}초 쉬고 다시 시도합니다 (${attempt}/4)`);
         await sleep(waitSec * 1000);
       }
-      const r = await runAgy(imagePrompt(scene, file, { style, refs }), logFile, schema);
+      const r = await runAgy(imagePrompt(scene, file, { style, refs, size }), logFile, schema);
       const sum = summarize(r);
       if (sum.status === 'SUCCESS') sum.models.forEach((m) => models.add(m));
       sum.subagents.forEach((m) => models.add(`그림 담당: ${m}`));
@@ -340,6 +370,7 @@ async function main() {
       const saved = findImage(dir, index);
       if (saved) {
         result = { index, prompt: scene, file: basename(saved), missing: Array.isArray(info.missing) ? info.missing : undefined, attempts: attempt };
+        if (wantsWeb) result.web = makeWebImage(saved, { dir, index, name, size });
         break;
       }
       result = { index, prompt: scene, error: sum.problems.join(' / ').slice(0, 300) || '그림 파일이 저장되지 않음' };
@@ -353,7 +384,39 @@ async function main() {
   const failed = images.filter((x) => !x.file);
   evidence['그림 시도 횟수'] = images.map((x) => `장면 ${x.index}: ${x.attempts ? `${x.attempts}번째에 성공` : '실패'}`).join(', ');
   const checks = buildChecks({ kind, models: [...models], expectedModel: MODEL, images: ok, missingImages: failed });
+  for (const img of ok.filter((x) => x.web)) {
+    const w = img.web;
+    checks.push(
+      w.error
+        ? { label: `장면 ${img.index} 웹용 파일`, value: `만들지 못함: ${w.error}`, ok: false }
+        : {
+            label: `장면 ${img.index} 웹용 파일`,
+            value: `${w.path} (${w.width}×${w.height}, ${w.kb}KB${w.kb > HEAVY_KB ? ', 무거움: 품질을 낮추거나 크기를 줄이세요' : ''})${w.replaced ? ` · 원래 있던 파일은 ${w.replaced}로 옮김` : ''}`,
+            ok: w.kb > HEAVY_KB ? null : true,
+          },
+    );
+  }
   return finish(dir, { kind, source: ONLY.length ? `장면 ${ONLY.join(', ')}번 다시 그림` : `장면 ${jobs.length}개`, checks, images, evidence });
+}
+
+// 정확한 크기로 가운데를 잘라 내고 웹용 형식으로 바꿔 저장한다. 원본은 결과 폴더에 그대로 남는다.
+function makeWebImage(src, { dir, index, name, size }) {
+  const destDir = resolve(SAVE_TO || join(dir, 'web'));
+  mkdirSync(destDir, { recursive: true });
+  const dest = join(destDir, webFileName(name, index, FORMAT));
+  let replaced;
+  if (existsSync(dest)) {
+    // 프로젝트에 이미 있던 그림은 지우지 않고 결과 폴더로 옮겨 둔다.
+    replaced = relative(process.cwd(), join(dir, `replaced-${stamp()}-${basename(dest)}`));
+    renameSync(dest, replaced);
+  }
+  const vf = size ? [`scale=${size.w}:${size.h}:force_original_aspect_ratio=increase`, `crop=${size.w}:${size.h}`] : [];
+  const codec = FORMAT === 'webp' ? ['-c:v', 'libwebp', '-quality', String(QUALITY)] : FORMAT === 'jpg' ? ['-q:v', String(Math.round(2 + ((100 - QUALITY) / 100) * 10))] : [];
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, ...(vf.length ? ['-vf', vf.join(',')] : []), '-frames:v', '1', ...codec, dest], { encoding: 'utf8' });
+  if (r.status !== 0 || !existsSync(dest)) return { error: (r.stderr || 'ffmpeg 실패').trim().slice(0, 200) };
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', dest], { encoding: 'utf8' });
+  const [width, height] = probe.stdout.trim().split(',').map(Number);
+  return { path: relative(process.cwd(), dest), abs: dest, width, height, kb: Math.round(statSync(dest).size / 1024), replaced };
 }
 
 function findImage(dir, index) {

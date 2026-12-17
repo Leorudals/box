@@ -182,3 +182,31 @@ export function buildChecks({ kind, models, expectedModel, data, fileSec, unread
 
 export const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// "1200x630" → { w: 1200, h: 630 }
+export function parseSize(text) {
+  if (!text) return null;
+  const m = String(text).trim().match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i);
+  if (!m) throw new Error(`크기는 1200x630처럼 가로x세로로 적어 주세요: ${text}`);
+  return { w: Number(m[1]), h: Number(m[2]) };
+}
+
+// 그림을 그릴 때 알려 줄 비율 설명
+export function aspectHint({ w, h }) {
+  const r = w / h;
+  const shape = r > 1.05 ? '가로로 긴' : r < 0.95 ? '세로로 긴' : '정사각형';
+  return `가로 ${w}, 세로 ${h} (${shape} 그림, 약 ${r >= 1 ? `${r.toFixed(2)}:1` : `1:${(1 / r).toFixed(2)}`})`;
+}
+
+// 웹에 쓸 파일 이름: 영문 소문자·숫자·하이픈만 남긴다. 한글뿐이면 image-<번호>.
+export function webFileName(name, index, format) {
+  const slug = String(name ?? '')
+    .toLowerCase()
+    .replace(/\.[a-z0-9]+$/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || `image-${index}`}.${format}`;
+}
+
+export const WEB_FORMATS = ['webp', 'png', 'jpg'];
+export const HEAVY_KB = 400; // 이보다 크면 페이지가 느려질 수 있어 확인 칸에 표시

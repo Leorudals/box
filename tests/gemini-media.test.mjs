@@ -13,6 +13,9 @@ import {
   durationsAgree,
   buildChecks,
   formatDuration,
+  parseSize,
+  aspectHint,
+  webFileName,
 } from '../tools/gemini/lib.mjs';
 import { renderReport } from '../tools/gemini/report.mjs';
 import { ROOT } from '../tools/lib/paths.mjs';
@@ -85,6 +88,27 @@ describe('제미나이 미디어: 길이와 용량', () => {
   test('시간 표기', () => {
     assert.equal(formatDuration(6723), '1시간 52분 3초');
     assert.equal(formatDuration(31), '31초');
+  });
+});
+
+describe('제미나이 미디어: 웹용 그림', () => {
+  test('크기 읽기', () => {
+    assert.deepEqual(parseSize('1200x630'), { w: 1200, h: 630 });
+    assert.deepEqual(parseSize('512×512'), { w: 512, h: 512 });
+    assert.equal(parseSize(''), null);
+    assert.throws(() => parseSize('큰 그림'), /가로x세로/);
+  });
+
+  test('비율 설명', () => {
+    assert.match(aspectHint({ w: 1200, h: 630 }), /가로로 긴/);
+    assert.match(aspectHint({ w: 1080, h: 1920 }), /세로로 긴/);
+    assert.match(aspectHint({ w: 512, h: 512 }), /정사각형/);
+  });
+
+  test('웹 파일 이름은 영문 소문자와 하이픈만', () => {
+    assert.equal(webFileName('Hero Main', 1, 'webp'), 'hero-main.webp');
+    assert.equal(webFileName('첫 화면', 3, 'png'), 'image-3.png');
+    assert.equal(webFileName('og.png', 1, 'jpg'), 'og.jpg');
   });
 });
 
@@ -207,5 +231,42 @@ describe('제미나이 미디어: 가짜 agy로 끝까지 실행', () => {
     const r = runWith('', 'out-noref', 'image', '장면', '--ref', 'none.png');
     assert.equal(r.status, 1);
     assert.match(r.stderr, /기준 그림이 없습니다/);
+  });
+
+  const dims = (file) =>
+    spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim();
+
+  test('웹용: 정확한 크기의 webp를 프로젝트 폴더에 저장하고, 있던 파일은 옮겨 둠', { skip: !ffmpeg && 'ffmpeg 없음' }, () => {
+    const args = ['image', '따뜻한 첫 화면 그림', '--size', '1200x630', '--save-to', 'public/images', '--name', 'hero'];
+    const r = runWith('', 'out-web', ...args);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const hero = join(work, 'public/images/hero.webp');
+    assert.ok(existsSync(hero));
+    assert.equal(dims(hero), '1200,630');
+    assert.match(r.stdout, /웹용 파일: public\/images\/hero.webp \(1200×630/);
+
+    const again = runWith('', 'out-web', ...args);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.match(again.stdout, /원래 있던 파일은 .*replaced-.*hero.webp로 옮김/);
+    assert.equal(dims(hero), '1200,630');
+  });
+
+  test('웹용: 그림마다 이름과 크기를 따로 줄 수 있음', { skip: !ffmpeg && 'ffmpeg 없음' }, () => {
+    writeFileSync(
+      join(work, 'site.json'),
+      JSON.stringify({
+        style: '밝은 평면 일러스트',
+        pages: [
+          { scene: '첫 화면', name: 'hero', size: '1600x900' },
+          { scene: '링크 미리보기', name: 'og-image', size: '1200x630' },
+          { scene: '축구교실 카드', name: 'card-soccer', size: '600x600' },
+        ],
+      }),
+    );
+    const r = runWith('', 'out-site', 'image', 'site.json', '--save-to', 'site-images', '--format', 'jpg');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(dims(join(work, 'site-images/hero.jpg')), '1600,900');
+    assert.equal(dims(join(work, 'site-images/og-image.jpg')), '1200,630');
+    assert.equal(dims(join(work, 'site-images/card-soccer.jpg')), '600,600');
   });
 });
