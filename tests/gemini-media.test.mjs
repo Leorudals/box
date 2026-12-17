@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, existsSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -131,7 +131,7 @@ describe('제미나이 미디어: 가짜 agy로 끝까지 실행', () => {
     spawnSync(process.execPath, [join(ROOT, 'tools/gemini/agy-media.mjs'), ...a, '--out', join(work, out), '--no-open'], {
       cwd: work,
       encoding: 'utf8',
-      env: { ...process.env, AGY_BIN: join(ROOT, 'tests/fixtures/fake-agy.mjs'), FAKE_AGY_MODE: mode },
+      env: { ...process.env, AGY_BIN: join(ROOT, 'tests/fixtures/fake-agy.mjs'), FAKE_AGY_MODE: mode, AGY_PAUSE_SEC: '0' },
     });
   const run = (...a) => runWith('', 'out', ...a);
 
@@ -173,5 +173,39 @@ describe('제미나이 미디어: 가짜 agy로 끝까지 실행', () => {
     const dir = readdirSync(join(work, 'out-deny')).find((d) => d.endsWith('-image'));
     const html = readFileSync(join(work, 'out-deny', dir, 'report.html'), 'utf8');
     assert.match(html, /권한 거절/);
+  });
+
+  test('그림책: 공통 그림체와 기준 그림을 모든 쪽에 넘기고 쪽 번호를 지킴', () => {
+    writeFileSync(join(work, 'ref.png'), 'x');
+    writeFileSync(
+      join(work, 'book.json'),
+      JSON.stringify({ style: '수채화, 노란 우비를 입은 다섯 살 여자아이 하나', refs: ['ref.png'], pages: ['집 앞', '교회 마당', '예배당 안'] }),
+    );
+    const tooMany = runWith('', 'out-book', 'image', 'book.json', '--max', '2');
+    assert.equal(tooMany.status, 1);
+    assert.match(tooMany.stderr, /--max 3/);
+
+    const r = runWith('', 'out-book', 'image', 'book.json', '--max', '3');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const dir = join(work, 'out-book', readdirSync(join(work, 'out-book')).find((d) => d.endsWith('-image')));
+    for (const n of [1, 2, 3]) assert.ok(existsSync(join(dir, `scene-${n}.png`)));
+    const html = readFileSync(join(dir, 'report.html'), 'utf8');
+    assert.match(html, /기준 그림: ref.png/);
+    assert.match(html, /노란 우비/);
+
+    // 2쪽만 다시 그리면 이전 그림은 이름을 바꿔 남기고, 다른 쪽은 건드리지 않음
+    const redo = runWith('', 'out-book', 'image', 'book.json', '--only', '2', '--into', dir);
+    assert.equal(redo.status, 0, redo.stdout + redo.stderr);
+    const files = readdirSync(dir);
+    assert.ok(files.some((f) => /^old-.*scene-2\.png$/.test(f)));
+    assert.ok(files.includes('scene-1.png') && files.includes('scene-2.png') && files.includes('scene-3.png'));
+    assert.ok(files.includes('report.html'));
+    assert.ok(files.some((f) => f.startsWith('report-redraw-')));
+  });
+
+  test('기준 그림 파일이 없으면 그리기 전에 멈춤', () => {
+    const r = runWith('', 'out-noref', 'image', '장면', '--ref', 'none.png');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /기준 그림이 없습니다/);
   });
 });
