@@ -121,9 +121,10 @@ const SCHEMAS = {
     properties: {
       saved_file: str('저장한 그림 파일 경로'),
       image_agent: str('그림을 그린 도구나 모델 이름'),
-      missing: strList('장면 설명에 있는데 그림에 빠진 인물·소품·동작'),
+      missing: strList('다시 그려야 할 만큼 큰 차이만: 장면에 있어야 할 인물이나 중요한 물건이 빠짐, 동작이나 표정이 장면과 다름, 옷 색이 바뀌어 다른 인물처럼 보임'),
+      small_diffs: strList('그대로 써도 되는 작은 차이: 머리끈·단추·장식 같은 작은 소품, 가려진 부분, 구도 때문에 화면 밖에 나간 배경'),
     },
-    required: ['saved_file', 'image_agent', 'missing'],
+    required: ['saved_file', 'image_agent', 'missing', 'small_diffs'],
   },
 };
 
@@ -152,7 +153,11 @@ function imagePrompt(scene, file, { style, refs, size }) {
   }
   lines.push('그림 안에 글자는 넣지 말 것 (글은 책이나 웹페이지에 따로 넣는다).');
   lines.push(`장면: ${scene}`);
-  lines.push('저장한 뒤 그림을 직접 보고 장면 설명과 대조해서, 빠진 인물·소품·동작을 알려 줘.' + (refs.length ? ' 기준 그림과 인물 모습이 달라진 점도 missing에 적어 줘.' : ''));
+  lines.push(
+    '저장한 뒤 그림을 직접 보고 장면 설명' + (refs.length ? '·기준 그림' : '') + '과 대조해 줘. ' +
+      '아이가 책을 보다 알아챌 만큼 큰 차이(인물이나 중요한 물건이 빠짐, 동작·표정이 다름, 옷 색이 바뀌어 다른 사람처럼 보임)만 missing에 적고, ' +
+      '작은 소품·장식·가려진 부분·화면 밖으로 나간 배경 같은 작은 차이는 small_diffs에 적어 줘. 장면 설명에 없는 것은 차이로 치지 마.',
+  );
   return lines.join('\n');
 }
 
@@ -369,7 +374,7 @@ async function main() {
       if (info.image_agent) models.add(`그림 담당: ${info.image_agent}`);
       const saved = findImage(dir, index);
       if (saved) {
-        result = { index, prompt: scene, file: basename(saved), missing: Array.isArray(info.missing) ? info.missing : undefined, attempts: attempt };
+        result = { index, prompt: scene, file: basename(saved), missing: Array.isArray(info.missing) ? info.missing : undefined, smallDiffs: Array.isArray(info.small_diffs) ? info.small_diffs : [], attempts: attempt };
         if (wantsWeb) result.web = makeWebImage(saved, { dir, index, name, size });
         break;
       }

@@ -132,6 +132,26 @@ describe('제미나이 미디어: 확인 칸', () => {
     assert.equal(model.ok, false);
   });
 
+  test('그림: 작은 차이만 있으면 통과, 큰 차이가 있으면 다시 그리기 표시', () => {
+    const checks = buildChecks({
+      kind: 'image',
+      models: ['gemini-4-neon-high', '그림 담당: image-generator', '그림 담당: image-generator (generate_image / Nano Banana)'],
+      expectedModel: 'gemini-4-neon-high',
+      images: [
+        { index: 1, missing: [], smallDiffs: ['하은이 머리끈이 보이지 않음', '코트 여밈선 생략'] },
+        { index: 2, missing: ['준이가 장면에 없음'], smallDiffs: [] },
+      ],
+      missingImages: [],
+    });
+    const p1 = checks.find((c) => c.label === '장면 1 대조');
+    const p2 = checks.find((c) => c.label === '장면 2 대조');
+    assert.equal(p1.ok, true);
+    assert.match(p1.value, /작은 차이 2개 \(그대로 써도 됨\)/);
+    assert.equal(p2.ok, false);
+    assert.match(p2.value, /다시 그릴 만한 차이: 준이가 장면에 없음/);
+    assert.equal(checks[0].value, 'gemini-4-neon-high, 그림 담당: image-generator (generate_image / Nano Banana)');
+  });
+
   test('HTML은 확인 칸이 결과보다 먼저 나오고 글자를 이스케이프함', () => {
     const html = renderReport({
       kind: 'audio',

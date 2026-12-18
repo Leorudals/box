@@ -36,7 +36,7 @@ if (prompt.includes('연결 확인')) {
   } else {
     // 1x1 PNG
     writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'));
-    const s = { saved_file: file, image_agent: 'nano-banana-3', missing: [] };
+    const s = { saved_file: file, image_agent: 'nano-banana-3', missing: [], small_diffs: [] };
     answer(JSON.stringify(s), s);
   }
 } else {

@@ -135,6 +135,8 @@ export function isUrl(s) {
 // 확인 칸의 각 줄. ok: true(통과) / false(문제) / null(판단 불가)
 export function buildChecks({ kind, models, expectedModel, data, fileSec, unreadable, images, missingImages }) {
   const checks = [];
+  // "image-generator"와 "image-generator (Nano Banana)"처럼 겹치는 이름은 긴 쪽만 남긴다.
+  models = models.filter((m) => !models.some((o) => o !== m && o.startsWith(m)));
   const neon = models.some((m) => m.toLowerCase().includes(expectedModel.toLowerCase().replace(/-high$|-low$/, '')));
   checks.push({
     label: '실제로 답한 모델',
@@ -173,8 +175,10 @@ export function buildChecks({ kind, models, expectedModel, data, fileSec, unread
       ok: missingImages.length === 0 && images.length > 0,
     });
     for (const img of images) {
-      const missing = img.missing?.length ? `빠진 것: ${img.missing.join(', ')}` : '빠진 것 없음';
-      checks.push({ label: `장면 ${img.index} 대조`, value: missing, ok: img.missing ? img.missing.length === 0 : null });
+      // 큰 차이만 ✘(다시 그리기 권장). 작은 차이는 ✔ 옆에 적어 두고 사람이 눈으로 판단한다.
+      const big = img.missing?.length ? `다시 그릴 만한 차이: ${img.missing.join(', ')}` : '큰 차이 없음';
+      const small = img.smallDiffs?.length ? ` · 작은 차이 ${img.smallDiffs.length}개 (그대로 써도 됨): ${img.smallDiffs.join(', ')}` : '';
+      checks.push({ label: `장면 ${img.index} 대조`, value: big + small, ok: img.missing ? img.missing.length === 0 : null });
     }
   }
   return checks;
