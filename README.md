@@ -13,7 +13,7 @@
 | `tools/` | 지시문 생성기. 1단계부터 웹앱도 같은 코드를 씀 |
 | `tests/` | 자동 시험 |
 | `docs/phase0/` | 피클 시험 키트, 시험용 가상 신청서, 계정 준비 안내 |
-| `tools/gemini/`, `.claude/skills/gemini-media/` | 영상 분석·음성 요약·그림 생성을 agy로 제미나이 4에게 맡기는 도구. 안내는 [docs/gemini-media-setup.md](docs/gemini-media-setup.md) |
+| `tools/gemini/`, `.claude/skills/gemini-media/` | 영상 분석·음성 요약·그림 생성을 agy로 제미나이 4에게 맡기는 도구. 안내는 [docs/gemini-media-setup.md](docs/gemini-media-setup.md), 연결 원리는 [docs/gemini-connection-explained.md](docs/gemini-connection-explained.md) |
 
 ## 명령
 
